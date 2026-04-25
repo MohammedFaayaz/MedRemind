@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MedRemind — Medications</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+
+<div class="app-shell">
+  <nav class="sidebar">
+    <div class="sidebar-logo">💊 MedRemind</div>
+    <div class="sidebar-nav">
+      <a href="dashboard.html"   class="nav-item"><span class="icon">🏠</span> Dashboard</a>
+      <a href="medications.html" class="nav-item active"><span class="icon">💊</span> Medications</a>
+      <a href="members.html"     class="nav-item"><span class="icon">👥</span> Members</a>
+      <a href="history.html"     class="nav-item"><span class="icon">📋</span> History</a>
+    </div>
+    <div class="sidebar-footer">
+      <button id="logout-btn" class="btn btn-outline btn-sm">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="main-content">
+    <div class="page-header" style="display:flex; align-items:center; justify-content:space-between;">
+      <div>
+        <h1>Medications</h1>
+        <p>Manage medication schedules for your family members</p>
+      </div>
+      <button class="btn btn-primary" id="add-med-btn">+ Add Medication</button>
+    </div>
+
+    <div id="med-list">
+      <div class="loading-full"><div class="loader"></div></div>
+    </div>
+  </main>
+</div>
+
+<!-- Add Medication Modal -->
+<div class="modal-overlay hidden" id="med-modal">
+  <div class="modal-box">
+    <button class="modal-close" id="close-med-modal">✕</button>
+    <h3 class="modal-title">Add new medication</h3>
+    <form id="med-form">
+      <div class="form-group">
+        <label>Assign to member</label>
+        <select id="member-select" class="form-control" required>
+          <option value="">Select a member…</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Medication name</label>
+          <input type="text" id="med-name" class="form-control"
+                 placeholder="e.g. Metformin 500mg" required/>
+        </div>
+        <div class="form-group">
+          <label>Dosage</label>
+          <input type="text" id="med-dosage" class="form-control"
+                 placeholder="e.g. 1 tablet" required/>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Frequency</label>
+        <select id="med-freq" class="form-control" required>
+          <option value="daily">Daily (once)</option>
+          <option value="twice_daily">Twice daily</option>
+          <option value="three_times">Three times a day</option>
+          <option value="weekly">Weekly</option>
+        </select>
+      </div>
+      <div class="form-group" id="times-group">
+        <label>Schedule times</label>
+        <div id="times-inputs"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Start date</label>
+          <input type="date" id="med-start" class="form-control" required/>
+        </div>
+        <div class="form-group">
+          <label>End date (optional)</label>
+          <input type="date" id="med-end" class="form-control"/>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="save-med-btn">
+        Save medication
+      </button>
+    </form>
+  </div>
+</div>
+
+<script type="module">
+  import { onAuthChange, getUserProfile, logoutUser } from "../js/auth.js";
+  import { getFamily, getFamilyMembers } from "../js/family.js";
+  import { listenFamilyMedications, addMedication, deactivateMedication } from "../js/medications.js";
+
+  let profile, family, members = [];
+  let unsubscribe = null;
+
+  onAuthChange(async user => {
+    if (!user) { window.location.href = "../index.html"; return; }
+    profile = await getUserProfile(user.uid);
+    family  = await getFamily(profile.familyId);
+    members = await getFamilyMembers(profile.familyId);
+
+    populateMemberSelect();
+    subscribeToMeds();
+  });
+
+  function subscribeToMeds() {
+    if (unsubscribe) unsubscribe();
+    unsubscribe = listenFamilyMedications(family.id, renderMeds);
+  }
+
+  // ── Populate member dropdown ──────────────────────────────
+  function populateMemberSelect() {
+    const sel = document.getElementById("member-select");
+    sel.innerHTML = `<option value="">Select a member…</option>`;
+    members.forEach(m => {
+      const opt = document.createElement("option");
+      opt.value = m.userId;
+      opt.textContent = m.nickname;
+      sel.appendChild(opt);
+    });
+  }
+
+  // ── Render medications ────────────────────────────────────
+  function renderMeds(meds) {
+    const container = document.getElementById("med-list");
+    if (!meds.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">💊</div>
+          <p>No medications added yet. Click "Add Medication" to begin.</p>
+        </div>`;
+      return;
+    }
+    container.innerHTML = `<div class="card-grid">
+      ${meds.map(med => medCardHTML(med)).join("")}
+    </div>`;
+
+    container.querySelectorAll(".deactivate-btn").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        if (!confirm(`Remove ${btn.dataset.name}?`)) return;
+        await deactivateMedication(btn.dataset.id);
+        showToast("Medication removed.");
+      });
+    });
+  }
+
+  function memberName(uid) {
+    return members.find(m => m.userId === uid)?.nickname || uid.slice(0,8) + "…";
+  }
+
+  function medCardHTML(med) {
+    const freqLabel = {
+      daily:"Once daily", twice_daily:"Twice daily",
+      three_times:"3× daily", weekly:"Weekly"
+    }[med.frequency] || med.frequency;
+
+    const times = (med.scheduleTimes || []).join(" · ");
+    return `
+    <div class="card">
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:1rem;">
+        <div>
+          <div style="font-weight:600; font-size:1.05rem;">💊 ${med.name}</div>
+          <div style="font-size:.85rem; color:var(--gray-600); margin-top:.2rem;">${med.dosage}</div>
+        </div>
+        <button class="btn btn-danger btn-sm deactivate-btn"
+                data-id="${med.id}" data-name="${med.name}">Remove</button>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:.4rem; font-size:.85rem; color:var(--gray-600)">
+        <span>👤 ${memberName(med.assignedTo)}</span>
+        <span>🔄 ${freqLabel}</span>
+        <span>⏰ ${times}</span>
+      </div>
+    </div>`;
+  }
+
+  // ── Schedule time inputs based on frequency ───────────────
+  document.getElementById("med-freq").addEventListener("change", buildTimeInputs);
+
+  function buildTimeInputs() {
+    const freq = document.getElementById("med-freq").value;
+    const count = { daily:1, twice_daily:2, three_times:3, weekly:1 }[freq] || 1;
+    const defaults = ["08:00", "20:00", "14:00"];
+    const container = document.getElementById("times-inputs");
+    container.innerHTML = "";
+    for (let i = 0; i < count; i++) {
+      const inp = document.createElement("input");
+      inp.type = "time";
+      inp.className = "form-control";
+      inp.value = defaults[i] || "08:00";
+      inp.dataset.slot = i;
+      inp.style.marginBottom = ".5rem";
+      container.appendChild(inp);
+    }
+  }
+
+  // Build initial time inputs on page load
+  buildTimeInputs();
+
+  // Set today as default start date
+  document.getElementById("med-start").value = new Date().toISOString().split("T")[0];
+
+  // ── Modal open/close ──────────────────────────────────────
+  document.getElementById("add-med-btn").addEventListener("click",  () => {
+    document.getElementById("med-modal").classList.remove("hidden");
+  });
+  document.getElementById("close-med-modal").addEventListener("click", () => {
+    document.getElementById("med-modal").classList.add("hidden");
+  });
+
+  // ── Save medication ───────────────────────────────────────
+  document.getElementById("med-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = document.getElementById("save-med-btn");
+    btn.disabled = true; btn.textContent = "Saving…";
+
+    const times = [...document.querySelectorAll("#times-inputs input")].map(i => i.value);
+
+    try {
+      await addMedication({
+        familyId:      family.id,
+        assignedTo:    document.getElementById("member-select").value,
+        name:          document.getElementById("med-name").value.trim(),
+        dosage:        document.getElementById("med-dosage").value.trim(),
+        frequency:     document.getElementById("med-freq").value,
+        scheduleTimes: times,
+        startDate:     new Date(document.getElementById("med-start").value),
+        endDate:       document.getElementById("med-end").value
+                       ? new Date(document.getElementById("med-end").value) : null,
+        createdBy:     profile.uid
+      });
+      document.getElementById("med-modal").classList.add("hidden");
+      document.getElementById("med-form").reset();
+      buildTimeInputs();
+      showToast("Medication added!", "success");
+    } catch (err) {
+      showToast("Error: " + err.message, "error");
+    }
+    btn.disabled = false; btn.textContent = "Save medication";
+  });
+
+  function showToast(msg, type = "") {
+    const t = document.createElement("div");
+    t.className = `toast ${type}`;
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3000);
+  }
+
+  document.getElementById("logout-btn").addEventListener("click", logoutUser);
+</script>
+</body>
+</html>

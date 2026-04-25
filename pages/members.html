@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MedRemind — Members</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+
+<div class="app-shell">
+  <nav class="sidebar">
+    <div class="sidebar-logo">💊 MedRemind</div>
+    <div class="sidebar-nav">
+      <a href="dashboard.html"   class="nav-item"><span class="icon">🏠</span> Dashboard</a>
+      <a href="medications.html" class="nav-item"><span class="icon">💊</span> Medications</a>
+      <a href="members.html"     class="nav-item active"><span class="icon">👥</span> Members</a>
+      <a href="history.html"     class="nav-item"><span class="icon">📋</span> History</a>
+    </div>
+    <div class="sidebar-footer">
+      <button id="logout-btn" class="btn btn-outline btn-sm">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="main-content">
+    <div class="page-header" style="display:flex; align-items:center; justify-content:space-between;">
+      <div>
+        <h1>Family Members</h1>
+        <p>Add and manage members who take medications</p>
+      </div>
+      <button class="btn btn-primary" id="add-member-btn">+ Add Member</button>
+    </div>
+
+    <div id="member-list">
+      <div class="loading-full"><div class="loader"></div></div>
+    </div>
+  </main>
+</div>
+
+<!-- Add Member Modal -->
+<div class="modal-overlay hidden" id="member-modal">
+  <div class="modal-box">
+    <button class="modal-close" id="close-member-modal">✕</button>
+    <h3 class="modal-title">Add a family member</h3>
+    <p style="font-size:.9rem; color:var(--gray-600); margin-bottom:1.25rem">
+      The member must first <a href="../register.html">create an account</a> as a member.
+      Then add their UID or email here.
+    </p>
+    <form id="member-form">
+      <div class="form-group">
+        <label>Nickname / display name</label>
+        <input type="text" id="member-nickname" class="form-control"
+               placeholder="e.g. Mom, Junior" required/>
+      </div>
+      <div class="form-group">
+        <label>Member's User ID (UID)</label>
+        <input type="text" id="member-uid" class="form-control"
+               placeholder="Paste UID from their profile" required/>
+        <small style="color:var(--gray-400); font-size:.8rem; margin-top:.3rem; display:block">
+          Members can find their UID on their Member Profile page after signing in.
+        </small>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="save-member-btn">
+        Add to family
+      </button>
+    </form>
+  </div>
+</div>
+
+<script type="module">
+  import { onAuthChange, getUserProfile, logoutUser } from "../js/auth.js";
+  import { getFamily, getFamilyMembers, addFamilyMember } from "../js/family.js";
+
+  let family;
+
+  onAuthChange(async user => {
+    if (!user) { window.location.href = "../index.html"; return; }
+    const profile = await getUserProfile(user.uid);
+    family = await getFamily(profile.familyId);
+    loadMembers();
+  });
+
+  async function loadMembers() {
+    const members = await getFamilyMembers(family.id);
+    renderMembers(members);
+  }
+
+  function renderMembers(members) {
+    const container = document.getElementById("member-list");
+    if (!members.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">👥</div>
+          <p>No family members added yet.</p>
+        </div>`;
+      return;
+    }
+    container.innerHTML = `<div class="card-grid">
+      ${members.map(m => memberCardHTML(m)).join("")}
+    </div>`;
+  }
+
+  function initials(name) {
+    return name.split(" ").map(w => w[0]).join("").toUpperCase().slice(0,2);
+  }
+
+  function memberCardHTML(m) {
+    return `
+    <div class="card" style="display:flex; align-items:center; gap:1rem;">
+      <div class="avatar" style="width:52px; height:52px; font-size:1rem; flex-shrink:0;">
+        ${m.avatarUrl
+          ? `<img src="${m.avatarUrl}" style="width:100%;height:100%;border-radius:50%;object-fit:cover"/>`
+          : initials(m.nickname)}
+      </div>
+      <div style="flex:1">
+        <div style="font-weight:600">${m.nickname}</div>
+        <div style="font-size:.82rem; color:var(--gray-400); font-family:monospace">${m.userId}</div>
+        <div style="font-size:.8rem; color:var(--gray-600); margin-top:.2rem">
+          Joined ${m.joinedAt?.toDate
+            ? m.joinedAt.toDate().toLocaleDateString()
+            : "recently"}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // ── Modal ─────────────────────────────────────────────────
+  document.getElementById("add-member-btn").addEventListener("click", () => {
+    document.getElementById("member-modal").classList.remove("hidden");
+  });
+  document.getElementById("close-member-modal").addEventListener("click", () => {
+    document.getElementById("member-modal").classList.add("hidden");
+  });
+
+  document.getElementById("member-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const nickname = document.getElementById("member-nickname").value.trim();
+    const uid      = document.getElementById("member-uid").value.trim();
+    const btn      = document.getElementById("save-member-btn");
+
+    btn.disabled = true; btn.textContent = "Adding…";
+
+    try {
+      await addFamilyMember(family.id, uid, nickname);
+      document.getElementById("member-modal").classList.add("hidden");
+      document.getElementById("member-form").reset();
+      loadMembers();
+      showToast("Member added!", "success");
+    } catch (err) {
+      showToast("Error: " + err.message, "error");
+    }
+    btn.disabled = false; btn.textContent = "Add to family";
+  });
+
+  function showToast(msg, type = "") {
+    const t = document.createElement("div");
+    t.className = `toast ${type}`;
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3000);
+  }
+
+  document.getElementById("logout-btn").addEventListener("click", logoutUser);
+</script>
+</body>
+</html>

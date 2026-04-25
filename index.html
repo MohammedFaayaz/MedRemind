@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MedRemind — Login</title>
+  <link rel="stylesheet" href="css/style.css"/>
+</head>
+<body>
+
+<div class="auth-page">
+  <!-- Left brand panel -->
+  <div class="auth-brand">
+    <div style="font-size:3rem; margin-bottom:1rem">💊</div>
+    <h1>MedRemind</h1>
+    <p>Family medication tracking, simplified. Never miss a dose again.</p>
+  </div>
+
+  <!-- Right login panel -->
+  <div class="auth-panel">
+    <div class="auth-box">
+      <h2>Welcome back</h2>
+      <p class="subtitle">Sign in to your MedRemind account</p>
+
+      <div id="error-msg" class="hidden" style="
+        background:var(--danger-lt); color:var(--danger);
+        padding:.75rem 1rem; border-radius:var(--radius-sm);
+        margin-bottom:1rem; font-size:.9rem;
+      "></div>
+
+      <form id="login-form">
+        <div class="form-group">
+          <label for="email">Email address</label>
+          <input type="email" id="email" class="form-control"
+                 placeholder="you@example.com" required />
+        </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" class="form-control"
+                 placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="login-btn">
+          Sign in
+        </button>
+      </form>
+
+      <p style="text-align:center; margin-top:1.5rem; font-size:.9rem; color:var(--gray-600)">
+        Don't have an account?
+        <a href="register.html">Create one</a>
+      </p>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { loginUser, onAuthChange, getUserProfile } from "./js/auth.js";
+
+  // If already logged in, redirect
+  onAuthChange(async user => {
+    if (user) {
+      const profile = await getUserProfile(user.uid);
+      if (profile?.role === "caregiver") {
+        window.location.href = "pages/dashboard.html";
+      } else {
+        window.location.href = "pages/member.html";
+      }
+    }
+  });
+
+  document.getElementById("login-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const email    = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    const btn      = document.getElementById("login-btn");
+    const errEl    = document.getElementById("error-msg");
+
+    btn.disabled = true;
+    btn.textContent = "Signing in…";
+    errEl.classList.add("hidden");
+
+    try {
+      await loginUser(email, password);
+      // onAuthChange above will redirect
+    } catch (err) {
+      errEl.textContent = friendlyError(err.code);
+      errEl.classList.remove("hidden");
+      btn.disabled = false;
+      btn.textContent = "Sign in";
+    }
+  });
+
+  function friendlyError(code) {
+    const map = {
+      "auth/user-not-found":   "No account found with this email.",
+      "auth/wrong-password":   "Incorrect password. Try again.",
+      "auth/invalid-email":    "Please enter a valid email address.",
+      "auth/too-many-requests":"Too many attempts. Try again later.",
+    };
+    return map[code] || "Something went wrong. Please try again.";
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MedRemind — My Profile</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+
+<div class="app-shell">
+  <nav class="sidebar">
+    <div class="sidebar-logo">💊 MedRemind</div>
+    <div class="sidebar-nav">
+      <a href="member.html"  class="nav-item"><span class="icon">💊</span> My Doses</a>
+      <a href="profile.html" class="nav-item active"><span class="icon">👤</span> My Profile</a>
+    </div>
+    <div class="sidebar-footer">
+      <button id="logout-btn" class="btn btn-outline btn-sm">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="main-content">
+    <div class="page-header">
+      <h1>My Profile</h1>
+      <p>Share your User ID with your caregiver to be added to a family</p>
+    </div>
+
+    <div class="card" style="max-width:480px;">
+      <div style="display:flex; align-items:center; gap:1.25rem; margin-bottom:1.5rem;">
+        <div class="avatar" id="avatar-circle" style="width:64px; height:64px; font-size:1.4rem;"></div>
+        <div>
+          <div style="font-weight:600; font-size:1.1rem;" id="profile-name">Loading…</div>
+          <div style="font-size:.85rem; color:var(--gray-600);" id="profile-email"></div>
+        </div>
+      </div>
+
+      <div style="background:var(--gray-50); border-radius:var(--radius-md);
+                  padding:1rem; margin-bottom:1rem;">
+        <p style="font-size:.8rem; color:var(--gray-600); margin-bottom:.5rem; font-weight:500;">
+          YOUR USER ID (share with your caregiver)
+        </p>
+        <div style="display:flex; align-items:center; gap:.75rem;">
+          <code id="uid-display" style="
+            font-family: monospace; font-size:.9rem;
+            color:var(--primary); word-break:break-all; flex:1;
+          ">Loading…</code>
+          <button class="btn btn-outline btn-sm" id="copy-btn">Copy</button>
+        </div>
+      </div>
+
+      <p style="font-size:.82rem; color:var(--gray-600);">
+        💡 Once your caregiver adds you to the family, you'll see your medications on the <a href="member.html">My Doses</a> page.
+      </p>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+  import { onAuthChange, getUserProfile, logoutUser } from "../js/auth.js";
+  import { auth } from "../js/firebase-config.js";
+
+  onAuthChange(async user => {
+    if (!user) { window.location.href = "../index.html"; return; }
+
+    const profile = await getUserProfile(user.uid);
+    const initials = profile.name.split(" ").map(w => w[0]).join("").toUpperCase().slice(0,2);
+
+    document.getElementById("avatar-circle").textContent  = initials;
+    document.getElementById("profile-name").textContent   = profile.name;
+    document.getElementById("profile-email").textContent  = profile.email;
+    document.getElementById("uid-display").textContent    = user.uid;
+  });
+
+  document.getElementById("copy-btn").addEventListener("click", () => {
+    const uid = document.getElementById("uid-display").textContent;
+    navigator.clipboard.writeText(uid).then(() => {
+      const btn = document.getElementById("copy-btn");
+      btn.textContent = "Copied!";
+      setTimeout(() => btn.textContent = "Copy", 2000);
+    });
+  });
+
+  document.getElementById("logout-btn").addEventListener("click", logoutUser);
+</script>
+</body>
+</html>

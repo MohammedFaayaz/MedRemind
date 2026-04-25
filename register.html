@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MedRemind — Register</title>
+  <link rel="stylesheet" href="css/style.css"/>
+</head>
+<body>
+
+<div class="auth-page">
+  <div class="auth-brand">
+    <div style="font-size:3rem; margin-bottom:1rem">💊</div>
+    <h1>MedRemind</h1>
+    <p>Set up your family's medication tracker in under 2 minutes.</p>
+  </div>
+
+  <div class="auth-panel">
+    <div class="auth-box">
+      <h2>Create account</h2>
+      <p class="subtitle">You'll be the caregiver for your family group</p>
+
+      <div id="error-msg" class="hidden" style="
+        background:var(--danger-lt); color:var(--danger);
+        padding:.75rem 1rem; border-radius:var(--radius-sm);
+        margin-bottom:1rem; font-size:.9rem;
+      "></div>
+
+      <form id="reg-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="name">Your full name</label>
+            <input type="text" id="name" class="form-control"
+                   placeholder="Jane Doe" required/>
+          </div>
+          <div class="form-group">
+            <label for="family-name">Family name</label>
+            <input type="text" id="family-name" class="form-control"
+                   placeholder="The Doe Family" required/>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="email">Email address</label>
+          <input type="email" id="email" class="form-control"
+                 placeholder="you@example.com" required/>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="password">Password</label>
+            <input type="password" id="password" class="form-control"
+                   placeholder="Min. 6 characters" required minlength="6"/>
+          </div>
+          <div class="form-group">
+            <label for="confirm">Confirm password</label>
+            <input type="password" id="confirm" class="form-control"
+                   placeholder="••••••••" required/>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="reg-btn">
+          Create account
+        </button>
+      </form>
+
+      <p style="text-align:center; margin-top:1.5rem; font-size:.9rem; color:var(--gray-600)">
+        Already have an account? <a href="index.html">Sign in</a>
+      </p>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { registerUser }  from "./js/auth.js";
+  import { createFamily }  from "./js/family.js";
+
+  document.getElementById("reg-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const name       = document.getElementById("name").value.trim();
+    const familyName = document.getElementById("family-name").value.trim();
+    const email      = document.getElementById("email").value.trim();
+    const password   = document.getElementById("password").value;
+    const confirm    = document.getElementById("confirm").value;
+    const btn        = document.getElementById("reg-btn");
+    const errEl      = document.getElementById("error-msg");
+
+    errEl.classList.add("hidden");
+
+    if (password !== confirm) {
+      errEl.textContent = "Passwords do not match.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Creating account…";
+
+    try {
+      // Step 1: Register user in Firebase Auth + Firestore
+      const user = await registerUser(name, email, password, "caregiver");
+
+      // Step 2: Create the family document and link it to the user
+      await createFamily(user.uid, familyName);
+
+      // Step 3: Redirect to dashboard
+      window.location.href = "pages/dashboard.html";
+    } catch (err) {
+      errEl.textContent = err.message || "Registration failed. Try again.";
+      errEl.classList.remove("hidden");
+      btn.disabled = false;
+      btn.textContent = "Create account";
+    }
+  });
+</script>
+</body>
+</html>

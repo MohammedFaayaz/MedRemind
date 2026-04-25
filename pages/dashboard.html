@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MedRemind — Dashboard</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    <div class="sidebar-logo">💊 MedRemind</div>
+    <div class="sidebar-nav">
+      <a href="dashboard.html"  class="nav-item active"><span class="icon">🏠</span> Dashboard</a>
+      <a href="medications.html" class="nav-item"><span class="icon">💊</span> Medications</a>
+      <a href="members.html"    class="nav-item"><span class="icon">👥</span> Members</a>
+      <a href="history.html"    class="nav-item"><span class="icon">📋</span> History</a>
+    </div>
+    <div class="sidebar-footer">
+      <span id="user-name" style="font-size:.85rem; color:var(--gray-600); display:block; margin-bottom:.5rem;"></span>
+      <button id="logout-btn" class="btn btn-outline btn-sm">Sign out</button>
+    </div>
+  </nav>
+
+  <!-- Main -->
+  <main class="main-content">
+    <div class="page-header">
+      <h1 id="greeting">Good morning 👋</h1>
+      <p id="family-label" style="color:var(--gray-600)">Loading family…</p>
+    </div>
+
+    <!-- Stat Cards -->
+    <div class="stat-grid">
+      <div class="stat-card blue">
+        <div class="stat-num" id="stat-total">–</div>
+        <div class="stat-label">Total doses today</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-num" id="stat-taken">–</div>
+        <div class="stat-label">Taken</div>
+      </div>
+      <div class="stat-card warn">
+        <div class="stat-num" id="stat-pending">–</div>
+        <div class="stat-label">Pending</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-num" id="stat-missed">–</div>
+        <div class="stat-label">Missed</div>
+      </div>
+    </div>
+
+    <!-- Today's Dose Logs -->
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:1rem;">
+      <h2 style="font-size:1.1rem; font-weight:600;">Today's Medication Log</h2>
+      <span id="live-badge" style="
+        font-size:.75rem; background:var(--success-lt); color:var(--success);
+        padding:.2rem .7rem; border-radius:999px; font-weight:500;
+      ">● Live</span>
+    </div>
+
+    <div id="dose-list">
+      <div class="loading-full"><div class="loader"></div></div>
+    </div>
+  </main>
+</div>
+
+<!-- Mark Taken Modal -->
+<div class="modal-overlay hidden" id="taken-modal">
+  <div class="modal-box">
+    <button class="modal-close" id="close-modal">✕</button>
+    <h3 class="modal-title">Mark as taken</h3>
+    <p style="color:var(--gray-600); font-size:.9rem; margin-bottom:1.25rem">
+      Optionally upload a selfie as proof of taking the medication.
+    </p>
+    <input type="hidden" id="modal-log-id"/>
+    <div class="form-group">
+      <label>Upload selfie (optional)</label>
+      <div class="upload-zone" id="upload-zone" onclick="document.getElementById('selfie-input').click()">
+        📸 Click to upload a photo
+      </div>
+      <input type="file" id="selfie-input" accept="image/*" class="hidden"/>
+      <img id="selfie-preview-img" class="hidden" style="
+        width:100%; border-radius:var(--radius-md);
+        margin-top:.75rem; max-height:180px; object-fit:cover;
+      "/>
+    </div>
+    <div class="form-group">
+      <label for="modal-note">Note (optional)</label>
+      <input type="text" id="modal-note" class="form-control"
+             placeholder="e.g. Took with food"/>
+    </div>
+    <button class="btn btn-success btn-block" id="confirm-taken-btn">
+      ✅ Confirm taken
+    </button>
+  </div>
+</div>
+
+<script type="module">
+  import { onAuthChange, getUserProfile, logoutUser } from "../js/auth.js";
+  import { getFamily } from "../js/family.js";
+  import { listenFamilyLogs, markDoseTaken, markDoseMissed } from "../js/doseLogs.js";
+  import { getMemberMedications } from "../js/medications.js";
+  import { requestNotificationPermission } from "../js/notifications.js";
+
+  let currentFamilyId = null;
+  let unsubscribe = null;
+
+  // ── Auth guard ────────────────────────────────────────────
+  onAuthChange(async user => {
+    if (!user) { window.location.href = "../index.html"; return; }
+
+    const profile = await getUserProfile(user.uid);
+    if (!profile || profile.role !== "caregiver") {
+      window.location.href = "member.html"; return;
+    }
+
+    document.getElementById("user-name").textContent = profile.name;
+
+    const family = await getFamily(profile.familyId);
+    if (family) {
+      document.getElementById("family-label").textContent = family.familyName;
+      currentFamilyId = family.id;
+      startLiveLog(family.id);
+    }
+
+    // Request push notification permission
+    await requestNotificationPermission();
+
+    // Greeting based on time
+    const h = new Date().getHours();
+    const greeting = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+    document.getElementById("greeting").textContent = `${greeting}, ${profile.name.split(" ")[0]} 👋`;
+  });
+
+  // ── Live real-time listener ───────────────────────────────
+  function startLiveLog(familyId) {
+    if (unsubscribe) unsubscribe();
+    unsubscribe = listenFamilyLogs(familyId, logs => {
+      renderLogs(logs);
+      updateStats(logs);
+    });
+  }
+
+  // ── Stats ─────────────────────────────────────────────────
+  function updateStats(logs) {
+    const taken   = logs.filter(l => l.status === "taken").length;
+    const missed  = logs.filter(l => l.status === "missed").length;
+    const pending = logs.filter(l => l.status === "pending").length;
+    document.getElementById("stat-total").textContent   = logs.length;
+    document.getElementById("stat-taken").textContent   = taken;
+    document.getElementById("stat-pending").textContent = pending;
+    document.getElementById("stat-missed").textContent  = missed;
+  }
+
+  // ── Render dose list ──────────────────────────────────────
+  function renderLogs(logs) {
+    const container = document.getElementById("dose-list");
+    if (!logs.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">📭</div>
+          <p>No doses scheduled for today. Add medications to get started.</p>
+          <a href="medications.html" class="btn btn-primary" style="margin-top:1rem">
+            + Add Medication
+          </a>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = `<div style="display:flex; flex-direction:column; gap:.75rem;">
+      ${logs.map(log => doseCardHTML(log)).join("")}
+    </div>`;
+
+    // Attach event listeners
+    container.querySelectorAll(".mark-taken").forEach(btn => {
+      btn.addEventListener("click", () => openModal(btn.dataset.logId));
+    });
+    container.querySelectorAll(".mark-missed").forEach(btn => {
+      btn.addEventListener("click", () => confirmMissed(btn.dataset.logId, btn));
+    });
+  }
+
+  function doseCardHTML(log) {
+    const status = log.status;
+    const time = log.scheduledTime?.toDate
+      ? log.scheduledTime.toDate().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})
+      : "--:--";
+
+    const iconMap  = { taken:"✅", missed:"❌", pending:"⏰" };
+    const badgeMap = {
+      taken:   `<span class="badge badge-taken">✅ Taken</span>`,
+      missed:  `<span class="badge badge-missed">❌ Missed</span>`,
+      pending: `<span class="badge badge-pending">⏰ Pending</span>`
+    };
+    const actions = status === "pending" ? `
+      <div class="dose-actions">
+        <button class="btn btn-success btn-sm mark-taken" data-log-id="${log.id}">Taken</button>
+        <button class="btn btn-danger btn-sm mark-missed" data-log-id="${log.id}">Missed</button>
+      </div>` : (log.selfieUrl ? `
+      <img src="${log.selfieUrl}" class="selfie-preview" onclick="window.open('${log.selfieUrl}')"/>
+      ` : "");
+
+    return `
+    <div class="dose-card ${status}">
+      <div class="dose-icon ${status}">${iconMap[status]}</div>
+      <div class="dose-info">
+        <div class="dose-name">${log.medicationId || "Medication"}</div>
+        <div class="dose-meta">⏱ ${time} &nbsp;|&nbsp; Member: ${log.memberId?.slice(0,8)}…</div>
+        ${log.note ? `<div class="dose-meta" style="margin-top:.2rem">📝 ${log.note}</div>` : ""}
+      </div>
+      ${badgeMap[status]}
+      ${actions}
+    </div>`;
+  }
+
+  // ── Modal ─────────────────────────────────────────────────
+  function openModal(logId) {
+    document.getElementById("modal-log-id").value = logId;
+    document.getElementById("modal-note").value = "";
+    document.getElementById("selfie-preview-img").classList.add("hidden");
+    document.getElementById("upload-zone").style.display = "";
+    document.getElementById("taken-modal").classList.remove("hidden");
+  }
+
+  document.getElementById("close-modal").addEventListener("click", () => {
+    document.getElementById("taken-modal").classList.add("hidden");
+  });
+
+  document.getElementById("selfie-input").addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const preview = document.getElementById("selfie-preview-img");
+    preview.src = URL.createObjectURL(file);
+    preview.classList.remove("hidden");
+    document.getElementById("upload-zone").style.display = "none";
+  });
+
+  document.getElementById("confirm-taken-btn").addEventListener("click", async () => {
+    const logId = document.getElementById("modal-log-id").value;
+    const note  = document.getElementById("modal-note").value;
+    const file  = document.getElementById("selfie-input").files[0] || null;
+    const btn   = document.getElementById("confirm-taken-btn");
+
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      await markDoseTaken(logId, file, note);
+      document.getElementById("taken-modal").classList.add("hidden");
+      showToast("Dose marked as taken!", "success");
+    } catch (err) {
+      showToast("Error: " + err.message, "error");
+    }
+    btn.disabled = false; btn.textContent = "✅ Confirm taken";
+  });
+
+  async function confirmMissed(logId, btn) {
+    if (!confirm("Mark this dose as missed?")) return;
+    btn.disabled = true;
+    await markDoseMissed(logId);
+    showToast("Dose marked as missed.", "");
+    btn.disabled = false;
+  }
+
+  // ── Toast helper ──────────────────────────────────────────
+  function showToast(message, type = "") {
+    const t = document.createElement("div");
+    t.className = `toast ${type}`;
+    t.textContent = message;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3000);
+  }
+
+  // ── Logout ────────────────────────────────────────────────
+  document.getElementById("logout-btn").addEventListener("click", logoutUser);
+</script>
+</body>
+</html>

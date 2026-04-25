@@ -1,0 +1,73 @@
+// firestore.rules
+// Deploy with: firebase deploy --only firestore:rules
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper functions ──────────────────────────────────────
+    function isAuth() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return request.auth.uid == uid;
+    }
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isCaregiver() {
+      return isAuth() && userDoc().role == "caregiver";
+    }
+    function inFamily(familyId) {
+      return isAuth() && userDoc().familyId == familyId;
+    }
+
+    // ── Users collection ──────────────────────────────────────
+    match /users/{userId} {
+      allow read: if isAuth() && (isOwner(userId) || isCaregiver());
+      allow create: if isAuth() && isOwner(userId);
+      allow update: if isAuth() && isOwner(userId);
+    }
+
+    // ── Families collection ───────────────────────────────────
+    match /families/{familyId} {
+      allow read: if isAuth() && inFamily(familyId);
+      allow create: if isCaregiver();
+      allow update: if isAuth() && inFamily(familyId) && isCaregiver();
+
+      // Members subcollection
+      match /members/{memberId} {
+        allow read:  if isAuth() && inFamily(familyId);
+        allow write: if isAuth() && inFamily(familyId) && isCaregiver();
+      }
+    }
+
+    // ── Medications collection ────────────────────────────────
+    match /medications/{medId} {
+      allow read:   if isAuth() && inFamily(resource.data.familyId);
+      allow create: if isCaregiver();
+      allow update: if isCaregiver() && inFamily(resource.data.familyId);
+      allow delete: if false; // soft delete only (isActive: false)
+    }
+
+    // ── Dose logs collection ──────────────────────────────────
+    match /doseLogs/{logId} {
+      // Members can read their own; caregivers can read family's
+      allow read: if isAuth() && (
+        resource.data.memberId == request.auth.uid ||
+        inFamily(resource.data.familyId)
+      );
+      allow create: if isCaregiver(); // System / caregiver creates logs
+      // Member can update their own log (mark taken/missed)
+      allow update: if isAuth() && (
+        resource.data.memberId == request.auth.uid ||
+        isCaregiver()
+      );
+    }
+
+    // ── Scheduled jobs ────────────────────────────────────────
+    match /scheduledJobs/{jobId} {
+      allow read, write: if isCaregiver();
+    }
+  }
+}

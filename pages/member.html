@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>MedRemind — My Medications</title>
+  <link rel="stylesheet" href="../css/style.css"/>
+</head>
+<body>
+
+<div class="app-shell">
+  <nav class="sidebar">
+    <div class="sidebar-logo">💊 MedRemind</div>
+    <div class="sidebar-nav">
+      <a href="member.html"  class="nav-item active"><span class="icon">💊</span> My Doses</a>
+      <a href="profile.html" class="nav-item"><span class="icon">👤</span> My Profile</a>
+    </div>
+    <div class="sidebar-footer">
+      <span id="user-name" style="font-size:.85rem; color:var(--gray-600); display:block; margin-bottom:.5rem;"></span>
+      <button id="logout-btn" class="btn btn-outline btn-sm">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="main-content">
+    <div class="page-header">
+      <h1 id="greeting">My medications today</h1>
+      <p id="date-label" style="color:var(--gray-600)"></p>
+    </div>
+
+    <!-- Progress bar -->
+    <div style="background:var(--gray-200); border-radius:999px; height:8px; margin-bottom:1.75rem; overflow:hidden">
+      <div id="progress-bar" style="
+        height:100%; background:var(--success);
+        border-radius:999px; width:0%;
+        transition: width .5s ease;
+      "></div>
+    </div>
+    <p id="progress-label" style="font-size:.85rem; color:var(--gray-600); margin-top:-.5rem; margin-bottom:1.75rem">
+      Calculating…
+    </p>
+
+    <div id="dose-list">
+      <div class="loading-full"><div class="loader"></div></div>
+    </div>
+  </main>
+</div>
+
+<!-- Mark Taken Modal -->
+<div class="modal-overlay hidden" id="taken-modal">
+  <div class="modal-box">
+    <button class="modal-close" id="close-modal">✕</button>
+    <h3 class="modal-title">Mark dose as taken</h3>
+    <input type="hidden" id="modal-log-id"/>
+    <div class="form-group">
+      <label>Selfie proof (optional)</label>
+      <div class="upload-zone" id="upload-zone"
+           onclick="document.getElementById('selfie-input').click()">
+        📸 Tap to take or upload photo
+      </div>
+      <input type="file" id="selfie-input" accept="image/*" capture="user" class="hidden"/>
+      <img id="selfie-preview-img" class="hidden" style="
+        width:100%; border-radius:var(--radius-md);
+        margin-top:.75rem; max-height:200px; object-fit:cover;
+      "/>
+    </div>
+    <div class="form-group">
+      <label>Quick note</label>
+      <input type="text" id="modal-note" class="form-control"
+             placeholder="e.g. Took with breakfast"/>
+    </div>
+    <button class="btn btn-success btn-block" id="confirm-btn">
+      ✅ Confirm taken
+    </button>
+  </div>
+</div>
+
+<script type="module">
+  import { onAuthChange, getUserProfile, logoutUser } from "../js/auth.js";
+  import { listenMemberTodayLogs, markDoseTaken } from "../js/doseLogs.js";
+  import { requestNotificationPermission } from "../js/notifications.js";
+
+  let unsubscribe = null;
+
+  onAuthChange(async user => {
+    if (!user) { window.location.href = "../index.html"; return; }
+
+    const profile = await getUserProfile(user.uid);
+    document.getElementById("user-name").textContent = profile.name;
+
+    const h = new Date().getHours();
+    const greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+    document.getElementById("greeting").textContent = `${greet}, ${profile.name.split(" ")[0]} 💊`;
+    document.getElementById("date-label").textContent = new Date().toLocaleDateString([], {
+      weekday:"long", year:"numeric", month:"long", day:"numeric"
+    });
+
+    // Real-time dose listener
+    if (unsubscribe) unsubscribe();
+    unsubscribe = listenMemberTodayLogs(user.uid, renderLogs);
+
+    await requestNotificationPermission();
+  });
+
+  function renderLogs(logs) {
+    const taken   = logs.filter(l => l.status === "taken").length;
+    const total   = logs.length;
+    const pct     = total ? Math.round((taken / total) * 100) : 0;
+    document.getElementById("progress-bar").style.width  = pct + "%";
+    document.getElementById("progress-label").textContent =
+      `${taken} of ${total} doses taken today (${pct}%)`;
+
+    const container = document.getElementById("dose-list");
+    if (!logs.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-icon">🎉</div>
+          <p>No medications scheduled for today!</p>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = `<div style="display:flex; flex-direction:column; gap:.75rem;">
+      ${logs.map(log => doseCardHTML(log)).join("")}
+    </div>`;
+
+    container.querySelectorAll(".mark-taken-btn").forEach(btn => {
+      btn.addEventListener("click", () => openModal(btn.dataset.id));
+    });
+  }
+
+  function doseCardHTML(log) {
+    const status = log.status;
+    const time   = log.scheduledTime?.toDate
+      ? log.scheduledTime.toDate().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})
+      : "--:--";
+
+    const iconMap  = { taken:"✅", missed:"❌", pending:"💊" };
+    const badgeMap = {
+      taken:   `<span class="badge badge-taken">✅ Taken</span>`,
+      missed:  `<span class="badge badge-missed">❌ Missed</span>`,
+      pending: `<span class="badge badge-pending">⏰ Due ${time}</span>`
+    };
+
+    const actions = status === "pending"
+      ? `<button class="btn btn-success btn-sm mark-taken-btn" data-id="${log.id}">Mark taken</button>`
+      : log.selfieUrl
+        ? `<img src="${log.selfieUrl}" class="selfie-preview" onclick="window.open('${log.selfieUrl}')"/>`
+        : "";
+
+    return `
+    <div class="dose-card ${status}">
+      <div class="dose-icon ${status}">${iconMap[status]}</div>
+      <div class="dose-info">
+        <div class="dose-name">${log.medicationId}</div>
+        <div class="dose-meta">Scheduled: ${time}</div>
+        ${log.note ? `<div class="dose-meta">📝 ${log.note}</div>` : ""}
+      </div>
+      ${badgeMap[status]}
+      ${actions}
+    </div>`;
+  }
+
+  // ── Modal ─────────────────────────────────────────────────
+  function openModal(logId) {
+    document.getElementById("modal-log-id").value = logId;
+    document.getElementById("modal-note").value = "";
+    document.getElementById("selfie-preview-img").classList.add("hidden");
+    document.getElementById("upload-zone").style.display = "";
+    document.getElementById("selfie-input").value = "";
+    document.getElementById("taken-modal").classList.remove("hidden");
+  }
+
+  document.getElementById("close-modal").addEventListener("click", () => {
+    document.getElementById("taken-modal").classList.add("hidden");
+  });
+
+  document.getElementById("selfie-input").addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const preview = document.getElementById("selfie-preview-img");
+    preview.src = URL.createObjectURL(file);
+    preview.classList.remove("hidden");
+    document.getElementById("upload-zone").style.display = "none";
+  });
+
+  document.getElementById("confirm-btn").addEventListener("click", async () => {
+    const logId = document.getElementById("modal-log-id").value;
+    const note  = document.getElementById("modal-note").value;
+    const file  = document.getElementById("selfie-input").files[0] || null;
+    const btn   = document.getElementById("confirm-btn");
+
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      await markDoseTaken(logId, file, note);
+      document.getElementById("taken-modal").classList.add("hidden");
+      showToast("Great job! Dose recorded. 💪", "success");
+    } catch (err) {
+      showToast("Error: " + err.message, "error");
+    }
+    btn.disabled = false; btn.textContent = "✅ Confirm taken";
+  });
+
+  function showToast(msg, type = "") {
+    const t = document.createElement("div");
+    t.className = `toast ${type}`;
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+
+  document.getElementById("logout-btn").addEventListener("click", logoutUser);
+</script>
+</body>
+</html>
